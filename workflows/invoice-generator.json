@@ -1,0 +1,216 @@
+{
+  "name": "Invoice Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate-invoice",
+        "options": {}
+      },
+      "id": "webhook-invoice",
+      "name": "Webhook - Invoice Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "invoice-generator-webhook"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"invoice_number\": \"INV-{{ $now.format('YYYYMMDD') }}-{{ Math.floor(Math.random() * 1000).toString().padStart(3, '0') }}\",\n  \"date\": \"{{ $now.format('DD/MM/YYYY') }}\",\n  \"due_date\": \"{{ $now.plus({ days: 30 }).format('DD/MM/YYYY') }}\",\n  \"client\": {\n    \"name\": \"{{ $json.body.client_name || $json.client_name }}\",\n    \"email\": \"{{ $json.body.client_email || $json.client_email }}\",\n    \"address\": \"{{ $json.body.client_address || $json.client_address || '' }}\",\n    \"vat\": \"{{ $json.body.client_vat || $json.client_vat || '' }}\"\n  },\n  \"items\": {{ JSON.stringify($json.body.items || $json.items || []) }},\n  \"subtotal\": {{ ($json.body.items || $json.items || []).reduce((sum, item) => sum + (item.quantity * item.price), 0) }},\n  \"vat_rate\": {{ $json.body.vat_rate || $json.vat_rate || 22 }},\n  \"notes\": \"{{ $json.body.notes || $json.notes || '' }}\"\n}",
+        "options": {}
+      },
+      "id": "prepare-invoice-data",
+      "name": "Prepare Invoice Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"invoice_number\": \"{{ $json.invoice_number }}\",\n  \"date\": \"{{ $json.date }}\",\n  \"due_date\": \"{{ $json.due_date }}\",\n  \"client\": {{ JSON.stringify($json.client) }},\n  \"items\": {{ JSON.stringify($json.items) }},\n  \"subtotal\": {{ $json.subtotal }},\n  \"vat_rate\": {{ $json.vat_rate }},\n  \"vat_amount\": {{ ($json.subtotal * $json.vat_rate / 100).toFixed(2) }},\n  \"total\": {{ ($json.subtotal * (1 + $json.vat_rate / 100)).toFixed(2) }},\n  \"notes\": \"{{ $json.notes }}\"\n}",
+        "options": {}
+      },
+      "id": "calculate-totals",
+      "name": "Calculate Totals",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate HTML Invoice\nconst invoice = $input.first().json;\n\nconst itemsHtml = invoice.items.map(item => `\n  <tr>\n    <td>${item.description}</td>\n    <td style=\"text-align: center;\">${item.quantity}</td>\n    <td style=\"text-align: right;\">€ ${item.price.toFixed(2)}</td>\n    <td style=\"text-align: right;\">€ ${(item.quantity * item.price).toFixed(2)}</td>\n  </tr>\n`).join('');\n\nconst html = `\n<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\">\n  <style>\n    body { font-family: Arial, sans-serif; margin: 40px; color: #333; }\n    .header { display: flex; justify-content: space-between; margin-bottom: 40px; }\n    .logo { font-size: 24px; font-weight: bold; color: #2563eb; }\n    .invoice-info { text-align: right; }\n    .invoice-number { font-size: 20px; font-weight: bold; }\n    .client-info { margin-bottom: 30px; }\n    .client-info h3 { margin-bottom: 10px; color: #666; }\n    table { width: 100%; border-collapse: collapse; margin-bottom: 30px; }\n    th { background: #f3f4f6; padding: 12px; text-align: left; border-bottom: 2px solid #e5e7eb; }\n    td { padding: 12px; border-bottom: 1px solid #e5e7eb; }\n    .totals { width: 300px; margin-left: auto; }\n    .totals td { padding: 8px 12px; }\n    .totals .total-row { font-weight: bold; font-size: 18px; background: #f3f4f6; }\n    .notes { margin-top: 40px; padding: 20px; background: #f9fafb; border-radius: 8px; }\n    .footer { margin-top: 40px; text-align: center; color: #666; font-size: 12px; }\n  </style>\n</head>\n<body>\n  <div class=\"header\">\n    <div class=\"logo\">YOUR COMPANY NAME</div>\n    <div class=\"invoice-info\">\n      <div class=\"invoice-number\">${invoice.invoice_number}</div>\n      <div>Date: ${invoice.date}</div>\n      <div>Due: ${invoice.due_date}</div>\n    </div>\n  </div>\n  \n  <div class=\"client-info\">\n    <h3>Bill To:</h3>\n    <div><strong>${invoice.client.name}</strong></div>\n    <div>${invoice.client.email}</div>\n    <div>${invoice.client.address}</div>\n    ${invoice.client.vat ? `<div>VAT: ${invoice.client.vat}</div>` : ''}\n  </div>\n  \n  <table>\n    <thead>\n      <tr>\n        <th>Description</th>\n        <th style=\"text-align: center;\">Qty</th>\n        <th style=\"text-align: right;\">Unit Price</th>\n        <th style=\"text-align: right;\">Amount</th>\n      </tr>\n    </thead>\n    <tbody>\n      ${itemsHtml}\n    </tbody>\n  </table>\n  \n  <table class=\"totals\">\n    <tr>\n      <td>Subtotal:</td>\n      <td style=\"text-align: right;\">€ ${invoice.subtotal.toFixed(2)}</td>\n    </tr>\n    <tr>\n      <td>VAT (${invoice.vat_rate}%):</td>\n      <td style=\"text-align: right;\">€ ${invoice.vat_amount}</td>\n    </tr>\n    <tr class=\"total-row\">\n      <td>Total:</td>\n      <td style=\"text-align: right;\">€ ${invoice.total}</td>\n    </tr>\n  </table>\n  \n  ${invoice.notes ? `<div class=\"notes\"><strong>Notes:</strong><br>${invoice.notes}</div>` : ''}\n  \n  <div class=\"footer\">\n    <p>Thank you for your business!</p>\n    <p>Payment terms: 30 days</p>\n  </div>\n</body>\n</html>\n`;\n\nreturn [{\n  json: {\n    ...invoice,\n    html: html\n  }\n}];"
+      },
+      "id": "generate-html",
+      "name": "Generate HTML Invoice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.client.email }}",
+        "subject": "=Invoice {{ $json.invoice_number }} - {{ $json.client.name }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "replyTo": "={{ $env.COMPANY_EMAIL }}"
+        }
+      },
+      "id": "send-email",
+      "name": "Send Invoice Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1120, 300],
+      "credentials": {
+        "smtp": {
+          "id": "SMTP_CREDENTIALS",
+          "name": "SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "create",
+        "databaseId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.NOTION_INVOICES_DB }}"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Invoice|title",
+              "title": "={{ $json.invoice_number }}"
+            },
+            {
+              "key": "Client|rich_text",
+              "textContent": "={{ $json.client.name }}"
+            },
+            {
+              "key": "Amount|number",
+              "numberValue": "={{ parseFloat($json.total) }}"
+            },
+            {
+              "key": "Status|select",
+              "selectValue": "Sent"
+            },
+            {
+              "key": "Due Date|date",
+              "date": "={{ $now.plus({ days: 30 }).toISO() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "notion-log",
+      "name": "Notion - Log Invoice",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [1120, 500],
+      "credentials": {
+        "notionApi": {
+          "id": "NOTION_CREDENTIALS",
+          "name": "Notion Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"invoice_number\": \"{{ $json.invoice_number }}\",\n  \"total\": \"{{ $json.total }}\",\n  \"sent_to\": \"{{ $json.client.email }}\"\n}",
+        "options": {}
+      },
+      "id": "respond-success",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - Invoice Request": {
+      "main": [
+        [
+          {
+            "node": "Prepare Invoice Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Invoice Data": {
+      "main": [
+        [
+          {
+            "node": "Calculate Totals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Totals": {
+      "main": [
+        [
+          {
+            "node": "Generate HTML Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate HTML Invoice": {
+      "main": [
+        [
+          {
+            "node": "Send Invoice Email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notion - Log Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Invoice Email": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateId": "invoice-generator",
+    "templateVersion": "1.0.0",
+    "author": "BI.Gen",
+    "description": "Generate professional HTML invoices, send via email, and log to Notion"
+  },
+  "tags": [
+    {
+      "name": "Finance"
+    },
+    {
+      "name": "Invoicing"
+    },
+    {
+      "name": "Email"
+    }
+  ]
+}

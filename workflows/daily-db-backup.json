@@ -1,0 +1,255 @@
+{
+  "name": "Daily Database Backup",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 3 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Daily at 3:00 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT table_name, pg_size_pretty(pg_total_relation_size(quote_ident(table_name))) as size\nFROM information_schema.tables\nWHERE table_schema = 'public'\nORDER BY pg_total_relation_size(quote_ident(table_name)) DESC\nLIMIT 10;",
+        "options": {}
+      },
+      "id": "db-get-tables",
+      "name": "PostgreSQL - Get Tables Info",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [460, 200],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CREDENTIALS",
+          "name": "PostgreSQL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "command": "pg_dump -h {{ $env.DB_HOST }} -U {{ $env.DB_USER }} -d {{ $env.DB_NAME }} --no-password -F c -f /tmp/backup_$(date +%Y%m%d_%H%M%S).dump",
+        "options": {}
+      },
+      "id": "execute-backup",
+      "name": "Execute pg_dump",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [460, 400],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "command": "ls -la /tmp/backup_*.dump | tail -1",
+        "options": {}
+      },
+      "id": "get-backup-file",
+      "name": "Get Backup File",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "name": "=backup_{{ $now.format('YYYY-MM-DD_HHmmss') }}.dump",
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.GOOGLE_DRIVE_FOLDER_ID }}"
+        },
+        "options": {}
+      },
+      "id": "upload-drive",
+      "name": "Google Drive - Upload",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [900, 400],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "GOOGLE_CREDENTIALS",
+          "name": "Google Drive"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "mergeByFields": {
+          "values": []
+        },
+        "options": {}
+      },
+      "id": "merge-results",
+      "name": "Merge Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=✅ *Database Backup Completed*\n\n🗄️ *Database:* {{ $env.DB_NAME }}\n📅 *Date:* {{ $now.format('DD/MM/YYYY') }}\n⏰ *Time:* {{ $now.format('HH:mm:ss') }}\n\n📊 *Top Tables by Size:*\n{{ $json.tables_info || 'Info not available' }}\n\n☁️ *Backup uploaded to Google Drive*\n📁 Filename: backup_{{ $now.format('YYYY-MM-DD_HHmmss') }}.dump\n\n✨ All systems operational",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-success",
+      "name": "Telegram - Success",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1340, 200],
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIALS",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ $json.error }}"
+      },
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [900, 600]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=❌ *Database Backup FAILED*\n\n🗄️ *Database:* {{ $env.DB_NAME }}\n📅 *Date:* {{ $now.format('DD/MM/YYYY HH:mm') }}\n\n⚠️ *Error:*\n{{ $json.error?.message || 'Unknown error' }}\n\n🔧 Please check the n8n execution logs",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-error",
+      "name": "Telegram - Error Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1120, 600],
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIALS",
+          "name": "Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily at 3:00 AM": {
+      "main": [
+        [
+          {
+            "node": "PostgreSQL - Get Tables Info",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Execute pg_dump",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute pg_dump": {
+      "main": [
+        [
+          {
+            "node": "Get Backup File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Backup File": {
+      "main": [
+        [
+          {
+            "node": "Google Drive - Upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PostgreSQL - Get Tables Info": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Drive - Upload": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Results": {
+      "main": [
+        [
+          {
+            "node": "Telegram - Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Telegram - Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateId": "daily-db-backup",
+    "templateVersion": "1.0.0",
+    "author": "BI.Gen",
+    "description": "Automated daily PostgreSQL backup with Google Drive upload and Telegram notifications"
+  },
+  "tags": [
+    {
+      "name": "DevOps"
+    },
+    {
+      "name": "Backup"
+    },
+    {
+      "name": "PostgreSQL"
+    }
+  ]
+}

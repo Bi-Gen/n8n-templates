@@ -1,0 +1,170 @@
+{
+  "name": "Lead Capture to Notion",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-capture",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook - Receive Lead",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "lead-capture-webhook"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"Name\": \"{{ $json.body.name || $json.name }}\",\n  \"Email\": \"{{ $json.body.email || $json.email }}\",\n  \"Phone\": \"{{ $json.body.phone || $json.phone || 'N/A' }}\",\n  \"Source\": \"{{ $json.body.source || $json.source || 'Website' }}\",\n  \"Message\": \"{{ $json.body.message || $json.message || '' }}\",\n  \"Created\": \"{{ $now.toISO() }}\"\n}",
+        "options": {}
+      },
+      "id": "transform-data",
+      "name": "Transform Lead Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "create",
+        "databaseId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.NOTION_DATABASE_ID }}"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Name|title",
+              "title": "={{ $json.Name }}"
+            },
+            {
+              "key": "Email|email",
+              "emailValue": "={{ $json.Email }}"
+            },
+            {
+              "key": "Phone|phone_number",
+              "phoneValue": "={{ $json.Phone }}"
+            },
+            {
+              "key": "Source|select",
+              "selectValue": "={{ $json.Source }}"
+            },
+            {
+              "key": "Status|select",
+              "selectValue": "New"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "notion-create",
+      "name": "Notion - Create Lead",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [680, 200],
+      "credentials": {
+        "notionApi": {
+          "id": "NOTION_CREDENTIALS",
+          "name": "Notion Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=🆕 *New Lead Received*\n\n👤 *Name:* {{ $json.Name }}\n📧 *Email:* {{ $json.Email }}\n📱 *Phone:* {{ $json.Phone }}\n🌐 *Source:* {{ $json.Source }}\n\n💬 *Message:*\n{{ $json.Message || 'No message' }}\n\n⏰ {{ $now.format('DD/MM/YYYY HH:mm') }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-notify",
+      "name": "Telegram - Notify",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [680, 400],
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIALS",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"message\": \"Lead received successfully\"\n}",
+        "options": {}
+      },
+      "id": "respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [900, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - Receive Lead": {
+      "main": [
+        [
+          {
+            "node": "Transform Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform Lead Data": {
+      "main": [
+        [
+          {
+            "node": "Notion - Create Lead",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Telegram - Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notion - Create Lead": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateId": "lead-capture-notion",
+    "templateVersion": "1.0.0",
+    "author": "BI.Gen",
+    "description": "Capture form submissions and organize leads in Notion with Telegram notifications"
+  },
+  "tags": [
+    {
+      "name": "CRM"
+    },
+    {
+      "name": "Lead Generation"
+    },
+    {
+      "name": "Notion"
+    }
+  ]
+}

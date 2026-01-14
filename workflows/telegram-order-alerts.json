@@ -1,0 +1,198 @@
+{
+  "name": "Telegram Order Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "order-webhook",
+        "options": {
+          "responseMode": "lastNode"
+        }
+      },
+      "id": "webhook-order",
+      "name": "Webhook - New Order",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "order-alert-webhook"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"order_id\": \"{{ $json.body.id || $json.id || $json.body.order_id || 'N/A' }}\",\n  \"customer_name\": \"{{ $json.body.billing?.first_name || $json.body.customer_name || $json.customer_name || 'Customer' }} {{ $json.body.billing?.last_name || '' }}\",\n  \"customer_email\": \"{{ $json.body.billing?.email || $json.body.customer_email || $json.customer_email || 'N/A' }}\",\n  \"total\": \"{{ $json.body.total || $json.total || '0.00' }}\",\n  \"currency\": \"{{ $json.body.currency || $json.currency || 'EUR' }}\",\n  \"items_count\": \"{{ $json.body.line_items?.length || $json.body.items?.length || $json.items_count || 1 }}\",\n  \"payment_method\": \"{{ $json.body.payment_method_title || $json.body.payment_method || $json.payment_method || 'N/A' }}\",\n  \"status\": \"{{ $json.body.status || $json.status || 'pending' }}\"\n}",
+        "options": {}
+      },
+      "id": "parse-order",
+      "name": "Parse Order Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "high-value-condition",
+              "leftValue": "={{ parseFloat($json.total) }}",
+              "rightValue": 100,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-value",
+      "name": "High Value Order?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=🔥 *HIGH VALUE ORDER!* 🔥\n\n🛒 *Order #{{ $json.order_id }}*\n\n👤 *Customer:* {{ $json.customer_name }}\n📧 {{ $json.customer_email }}\n\n💰 *Total:* {{ $json.currency }} {{ $json.total }}\n📦 *Items:* {{ $json.items_count }}\n💳 *Payment:* {{ $json.payment_method }}\n\n✅ Status: {{ $json.status }}\n\n⏰ {{ $now.format('DD/MM/YYYY HH:mm') }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-high-value",
+      "name": "Telegram - High Value Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [920, 200],
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIALS",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=🛒 *New Order #{{ $json.order_id }}*\n\n👤 {{ $json.customer_name }}\n💰 {{ $json.currency }} {{ $json.total }}\n📦 {{ $json.items_count }} item(s)\n\n⏰ {{ $now.format('HH:mm') }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-standard",
+      "name": "Telegram - Standard Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [920, 400],
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIALS",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"order_id\": \"{{ $json.order_id }}\",\n  \"notification_sent\": true\n}",
+        "options": {}
+      },
+      "id": "respond-success",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1140, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - New Order": {
+      "main": [
+        [
+          {
+            "node": "Parse Order Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Order Data": {
+      "main": [
+        [
+          {
+            "node": "High Value Order?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Value Order?": {
+      "main": [
+        [
+          {
+            "node": "Telegram - High Value Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram - Standard Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram - High Value Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram - Standard Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "templateId": "telegram-order-alerts",
+    "templateVersion": "1.0.0",
+    "author": "BI.Gen",
+    "description": "Receive instant Telegram notifications for new orders with high-value order highlighting"
+  },
+  "tags": [
+    {
+      "name": "E-commerce"
+    },
+    {
+      "name": "Telegram"
+    },
+    {
+      "name": "Notifications"
+    }
+  ]
+}
